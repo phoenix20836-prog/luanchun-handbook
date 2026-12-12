@@ -103,6 +103,7 @@
     injectOfflineButton();
     installBackGuard();
     if (DROOM) buildDarkRooms();
+    applyRoomMe();
     applyTheme();
     injectThemeButton();
     setTimeout(injectThemeButton, 1500);
@@ -894,7 +895,7 @@
         if (!meta.hasAttribute('data-lm-orig')) meta.setAttribute('data-lm-orig', meta.getAttribute('content') || '');
         lightThemeColor = meta.getAttribute('data-lm-orig');
       }
-      meta.setAttribute('content', dark ? '#141012' : (lightThemeColor || '#fbeef3'));
+      meta.setAttribute('content', dark ? '#3A3336' : (lightThemeColor || '#fbeef3'));
     }
     var btn = document.getElementById('lm-theme-btn');
     if (btn) {
@@ -945,6 +946,42 @@
 
   function hsl(h, s, l, a) {
     return 'hsla(' + Math.round(h) + ', ' + Math.round(s * 100) + '%, ' + Math.round(l * 100) + '%, ' + (a == null ? 1 : a) + ')';
+  }
+
+  // 暗色濾鏡（和 CSS 的 filter 一致）：反轉 → 色相轉 180° → 對比 DARK_CON → 亮度 DARK_BRI。
+  var DARK_CON = 0.76, DARK_BRI = 1.15;
+  var HUE180 = [[-0.574, 1.43, 0.144], [0.426, 0.43, 0.144], [0.426, 1.43, -0.856]];
+  function clamp01(v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
+  function hslToRgb(h, s, l) {
+    h = (((h % 360) + 360) % 360) / 360;
+    if (!s) return [l, l, l];
+    var q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+    function f(t) {
+      if (t < 0) t += 1;
+      if (t > 1) t -= 1;
+      if (t < 1 / 6) return p + (q - p) * 6 * t;
+      if (t < 1 / 2) return q;
+      if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+      return p;
+    }
+    return [f(h + 1 / 3), f(h), f(h - 1 / 3)];
+  }
+  // 反轉前的顏色經過暗色濾鏡後的亮度（WCAG 相對亮度）。
+  function darkLum(rgb) {
+    var z = rgb.map(function (v) { return 1 - v; });
+    var out = HUE180.map(function (row) { return clamp01(row[0] * z[0] + row[1] * z[1] + row[2] * z[2]); });
+    out = out.map(function (v) { return clamp01(clamp01((v - 0.5) * DARK_CON + 0.5) * DARK_BRI); });
+    var lin = out.map(function (v) { return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+  }
+  // 找反轉前的亮度，讓反轉後的框亮度剛好是 target：每個角色色的框一樣深淺，字都一樣清楚。
+  function boxLightness(h, s, target) {
+    var lo = 0.5, hi = 0.97;
+    for (var i = 0; i < 18; i++) {
+      var mid = (lo + hi) / 2;
+      if (darkLum(hslToRgb(h, s, mid)) > target) lo = mid; else hi = mid;
+    }
+    return (lo + hi) / 2;
   }
 
   // 台詞 / 動作框的辨識方式：左邊有一條彩色粗邊（角色色條）。
@@ -1022,9 +1059,9 @@
     var hue = speakerHue(cs);
     if (hue && !el.style.getPropertyValue('background-color')) {
       var sat = Math.max(hue.s, 0.55);
-      // 反轉前的顏色：底色亮 84%（反轉後約 16%，看得出色相的深色框，字也清楚），
-      // 左色條亮 36%（反轉後約 64%，明亮醒目），其他三邊亮 58%。
-      el.style.setProperty('background-color', hsl(hue.h, sat, 0.84, 1), 'important');
+      // 反轉前的顏色：底色依色相算亮度，反轉後每個角色的框一樣深淺（比底色亮、看得出色相，字也清楚），
+      // 左色條亮 36%（反轉後明亮醒目），其他三邊亮 58%。
+      el.style.setProperty('background-color', hsl(hue.h, sat, boxLightness(hue.h, sat, 0.07), 1), 'important');
       if (/gradient/.test(cs.backgroundImage || '')) el.style.setProperty('background-image', 'none', 'important');
       el.style.setProperty('border-left-color', hsl(hue.h, Math.max(hue.s, 0.7), 0.36, 1), 'important');
       BORDER_SIDES.forEach(function (side) {
@@ -1033,14 +1070,22 @@
         }
       });
       el.setAttribute('data-lm-bg', 'box');
-      // 選中角色的台詞框：凸起的立體卡片。濾鏡會反轉顏色，所以這裡寫的是反轉前的顏色。
-      if (selHue !== null && hueDiff(hue.h, selHue) < 30) {
-        el.style.setProperty('background-color', hsl(hue.h, Math.min(1, sat + 0.1), 0.80, 1), 'important');
+      // 選中的（自己的台詞框、自己的小黑屋）：凸起的立體框。濾鏡會反轉顏色，所以這裡寫的是反轉前的顏色。
+      var mine = el.classList.contains('me') || el.classList.contains('lm-room-me');
+      if (mine || (selHue !== null && hueDiff(hue.h, selHue) < 30)) {
+        var rsat = Math.min(1, sat + 0.1);
+        var esat = Math.max(sat, 0.7);
+        var top = hsl(hue.h, rsat, boxLightness(hue.h, rsat, 0.11), 1);
+        var mid = hsl(hue.h, rsat, boxLightness(hue.h, rsat, 0.09), 1);
+        var bot = hsl(hue.h, rsat, boxLightness(hue.h, rsat, 0.075), 1);
+        var edge = hsl(hue.h, esat, boxLightness(hue.h, esat, 0.024), 1);
+        el.style.setProperty('background-color', mid, 'important');
+        el.style.setProperty('background-image', 'linear-gradient(180deg,' + top + ' 0%,' + mid + ' 45%,' + bot + ' 100%)', 'important');
         el.style.setProperty('box-shadow', [
-          '0 10px 24px ' + hsl(hue.h, 0.7, 0.35, 0.55), // 反轉後：同色系的柔光，讓框浮起來
-          '0 3px 0 ' + hsl(hue.h, 0.7, 0.3, 0.6),        // 反轉後：底下一圈亮邊（厚度感）
-          'inset 0 2px 0 rgba(0,0,0,.3)',                // 反轉後：上緣亮光
-          'inset 0 -3px 0 rgba(255,255,255,.4)'          // 反轉後：下緣暗邊
+          'inset 0 2px 0 rgba(0,0,0,.3)',        // 反轉後：上緣一道亮光
+          'inset 0 -2px 0 rgba(255,255,255,.3)', // 反轉後：下緣一道暗邊
+          '0 4px 0 ' + edge,                     // 反轉後：底下同色系的深色厚邊
+          '0 10px 18px rgba(255,255,255,.75)'    // 反轉後：落在底色上的影子
         ].join(', '), 'important');
         el.style.setProperty('transform', 'translateY(-2px)', 'important');
         el.setAttribute('data-lm-bg', 'raised');
@@ -1331,6 +1376,34 @@
     });
   }
 
+  // 進小房間的人：「進入：」後面到第一個分號為止（分號後是場外的人，例如守門的），括號裡的備註不算。
+  function roomPeople(room) {
+    var rm = room.querySelector('.rm');
+    var txt = rm ? (rm.textContent || '').replace(/^\s*進入\s*[：:]\s*/, '') : '';
+    txt = txt.split(/[；;]/)[0].replace(/[（(][^）)]*[）)]/g, '');
+    var parts = txt.split(/[、，,／\/]/).map(function (x) { return x.trim(); }).filter(Boolean);
+    return parts.length ? parts : roomParts(room);
+  }
+
+  // 跟著「我是…」：自己要進的小房間（.room）整塊用角色色浮起來。
+  var roomMeHooked = false;
+  function applyRoomMe() {
+    var on = document.querySelector('.roles button.on');
+    var me = on ? on.getAttribute('data-r') || '' : '';
+    var col = me ? roleColor(me) : null;
+    Array.prototype.forEach.call(document.querySelectorAll('.room'), function (room) {
+      var mine = !!col && roomPeople(room).some(function (p) { return p === me || (p.length === 1 && me.charAt(0) === p); });
+      if (mine) room.style.setProperty('--rc', col.c); else room.style.removeProperty('--rc');
+      room.classList.toggle('lm-room-me', mine);
+    });
+    if (roomMeHooked) return;
+    roomMeHooked = true;
+    document.addEventListener('click', function (e) {
+      var b = e.target && e.target.closest && e.target.closest('.roles button');
+      if (b) setTimeout(applyRoomMe, 0);
+    });
+  }
+
   // ---------------- 離線面板 ----------------
 
   function injectStyles() {
@@ -1363,7 +1436,10 @@
       '#lm-seek .lm-t{min-width:3.2em;text-align:center;opacity:.8}',
       '#lm-seek input{flex:1;min-width:0;height:28px;margin:0;accent-color:var(--lm-accent);touch-action:none}',
       '#lm-seek input:disabled{opacity:.4}',
-      'html[data-lm-theme="dark"]{filter:invert(1) hue-rotate(180deg);background:#fff}',
+      // 暗色：反轉後再把黑色提亮成深灰（對比 .76、亮度 1.15），不會一片死黑。數字要和 DARK_CON / DARK_BRI 一致。
+      // 下面的變數寫的是反轉前的顏色：底色是中深灰（#3A3336），卡片、按鈕、分頁再亮一階，框線看得見；
+      // 最暗的 #232323 留給立體框的厚邊和影子。
+      'html[data-lm-theme="dark"]{filter:invert(1) hue-rotate(180deg) contrast(.76) brightness(1.15);background:#F1E9EC;--bg:#F1E9EC;--card:#E6DDE1;--tab:#DFD4D9;--btn:#DFD4D9;--cb:#CDC0C4;--bb:#BEAFB5;--top:#E9E2E4;--pb:#E9E2E4}',
       'html[data-lm-theme="dark"] img,html[data-lm-theme="dark"] video,html[data-lm-theme="dark"] picture,html[data-lm-theme="dark"] canvas,html[data-lm-theme="dark"] iframe,html[data-lm-theme="dark"] #lm-update,html[data-lm-theme="dark"] #lm-toast,html[data-lm-theme="dark"] #lm-panel,html[data-lm-theme="dark"] #lm-offline-btn{filter:invert(1) hue-rotate(180deg)}',
       'html[data-lm-theme="dark"] picture img{filter:none}',
       'html[data-lm-theme="dark"] [data-lm-bg]{transition:box-shadow .2s ease,transform .2s ease}',
@@ -1374,7 +1450,11 @@
       '.droom-pairs{list-style:none;margin:0;padding:0!important}',
       '.droom-pairs li{margin:0 0 6px;padding:7px 10px;border:1px solid var(--bb,#EBD3DB);border-radius:6px;background:var(--card,#fff);color:var(--tx,#3A2A30);font-size:14px;line-height:1.35;word-break:break-word;transition:background .15s,border-color .15s,opacity .15s}',
       '.droom-pairs li.dy-npc{border-left:5px solid var(--c);background:var(--ct,transparent)}',
-      '.droom-pairs li.me{background:color-mix(in srgb,var(--c,#B0204F) 30%,#fff);border:2px solid var(--c,#B0204F);padding:6px 9px;font-weight:700;color:#2A1B21;opacity:1}',
+      // 選中的（自己的小黑屋、自己的台詞框、自己要進的小房間）：明亮版也浮起來，有厚邊和影子。
+      '.droom-pairs li.me{background:linear-gradient(180deg,color-mix(in srgb,var(--c,#B0204F) 20%,#fff) 0%,color-mix(in srgb,var(--c,#B0204F) 42%,#fff) 100%);border:2px solid var(--c,#B0204F);padding:6px 9px;font-weight:700;color:#2A1B21;opacity:1;transform:translateY(-2px);box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 3px 0 color-mix(in srgb,var(--c,#B0204F) 62%,#5a3a46),0 7px 12px rgba(80,40,55,.22)}',
+      'html:not([data-lm-theme="dark"]) .card.me{background:linear-gradient(180deg,color-mix(in srgb,var(--c) 16%,#fff) 0%,color-mix(in srgb,var(--c) 36%,#fff) 100%);border:1px solid color-mix(in srgb,var(--c) 70%,#fff);border-left:8px solid var(--c);transform:translateY(-2px);box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 4px 0 color-mix(in srgb,var(--c) 62%,#5a3a46),0 9px 16px rgba(80,40,55,.22)}',
+      '.room.lm-room-me{border-color:color-mix(in srgb,var(--rc) 70%,#fff);border-left-color:var(--rc);background:color-mix(in srgb,var(--rc) 10%,#fff);transform:translateY(-2px);box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 4px 0 color-mix(in srgb,var(--rc) 62%,#5a3a46),0 10px 20px rgba(80,40,55,.24)}',
+      '.room.lm-room-me .rh{background:linear-gradient(180deg,color-mix(in srgb,var(--rc) 30%,#fff) 0%,color-mix(in srgb,var(--rc) 58%,#fff) 100%);color:#2A1B21;border-bottom-color:color-mix(in srgb,var(--rc) 70%,#fff);box-shadow:inset 0 1px 0 rgba(255,255,255,.8)}',
       '.droom-pairs li.dy-npc.me{border-left-width:5px}',
       '.droom-pairs li.dim{opacity:.55}',
       '.droom-pairs li.droom-none{color:var(--mu,#6E5560);border-style:dashed;background:transparent}',
