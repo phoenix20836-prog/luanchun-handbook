@@ -1022,9 +1022,9 @@
     var hue = speakerHue(cs);
     if (hue && !el.style.getPropertyValue('background-color')) {
       var sat = Math.max(hue.s, 0.55);
-      // 反轉前的顏色：底色亮 78%（反轉後約 22%，看得出色相的深色框），
+      // 反轉前的顏色：底色亮 84%（反轉後約 16%，看得出色相的深色框，字也清楚），
       // 左色條亮 36%（反轉後約 64%，明亮醒目），其他三邊亮 58%。
-      el.style.setProperty('background-color', hsl(hue.h, sat, 0.78, 1), 'important');
+      el.style.setProperty('background-color', hsl(hue.h, sat, 0.84, 1), 'important');
       if (/gradient/.test(cs.backgroundImage || '')) el.style.setProperty('background-image', 'none', 'important');
       el.style.setProperty('border-left-color', hsl(hue.h, Math.max(hue.s, 0.7), 0.36, 1), 'important');
       BORDER_SIDES.forEach(function (side) {
@@ -1035,7 +1035,7 @@
       el.setAttribute('data-lm-bg', 'box');
       // 選中角色的台詞框：凸起的立體卡片。濾鏡會反轉顏色，所以這裡寫的是反轉前的顏色。
       if (selHue !== null && hueDiff(hue.h, selHue) < 30) {
-        el.style.setProperty('background-color', hsl(hue.h, Math.min(1, sat + 0.1), 0.72, 1), 'important');
+        el.style.setProperty('background-color', hsl(hue.h, Math.min(1, sat + 0.1), 0.80, 1), 'important');
         el.style.setProperty('box-shadow', [
           '0 10px 24px ' + hsl(hue.h, 0.7, 0.35, 0.55), // 反轉後：同色系的柔光，讓框浮起來
           '0 3px 0 ' + hsl(hue.h, 0.7, 0.3, 0.6),        // 反轉後：底下一圈亮邊（厚度感）
