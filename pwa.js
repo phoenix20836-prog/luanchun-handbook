@@ -1458,6 +1458,15 @@
       '.droom-pairs li.dy-npc.me{border-left-width:5px}',
       '.droom-pairs li.dim{opacity:.55}',
       '.droom-pairs li.droom-none{color:var(--mu,#6E5560);border-style:dashed;background:transparent}',
+      // 燈光：黃底的燈光字（關所有燈黑…）和「💡 燈光・燈控」標籤要一眼看到。
+      // 明亮版：亮黃底、深色粗字；標籤是亮琥珀色的立體小膠囊。
+      '.lhit{background:#FFE14A!important;color:#2A1B21!important;font-weight:700;border-radius:4px;padding:0 .2em;box-shadow:inset 0 -2px 0 #F0B400;box-decoration-break:clone;-webkit-box-decoration-break:clone}',
+      '.ltag{font-size:13px!important;padding:2px 9px 3px!important;color:#4A2E00!important;background:linear-gradient(180deg,#FFF4B0 0%,#FFD84A 55%,#FFC21A 100%)!important;border:1px solid #D19A00!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 2px 0 #B98500,0 3px 6px rgba(120,80,0,.25)!important}',
+      '.ltag.unk{border-style:dashed!important}',
+      // 暗色版：寫的是反轉前的顏色，反轉後是亮金底（#E1B978）、近黑的字；標籤是由淺到深的金色立體膠囊。
+      // 暗色濾鏡做不出很飽和的亮黃，這是看得到的最亮、最飽和的金色。
+      'html[data-lm-theme="dark"] .lhit{background:#784B00!important;color:#FFFFFF!important;box-shadow:inset 0 -2px 0 #BE871E}',
+      'html[data-lm-theme="dark"] .ltag{color:#FFFFFF!important;background:linear-gradient(180deg,#463200 0%,#825500 55%,#9B6400 100%)!important;border-color:#BE871E!important;box-shadow:inset 0 1px 0 rgba(0,0,0,.35),0 2px 0 #E1AF19,0 3px 6px rgba(255,255,255,.55)!important}',
       '@media (max-width:520px){.act-sum{grid-template-columns:1fr;gap:4px}}'
     ].join('\n');
     document.head.appendChild(st);
